@@ -218,6 +218,19 @@ h1{margin:0 0 9px;font-size:clamp(32px,8.6vw,44px)}
 
 .meta-consent { display:flex; align-items:flex-start; gap:10px; font-size:.88rem; line-height:1.4; font-weight:400; cursor:pointer }
 .meta-consent input { flex:none; width:20px; height:20px; min-height:0; margin:0; padding:0 }
+
+.confirmation { padding:clamp(22px,5vw,38px); border:1px solid #087dd4; border-radius:20px; background:#078df1; color:white; box-shadow:0 16px 38px #0569b526; text-align:center }
+.confirmation-mark { display:grid; place-items:center; width:58px; height:58px; margin:0 auto 18px; border:2px solid #ffffffb3; border-radius:50%; background:#ffffff1c; color:white; font-size:30px; font-weight:800 }
+.confirmation h3 { margin:0 0 10px; color:inherit; font-size:clamp(1.5rem,6vw,2rem); letter-spacing:-.035em }
+.confirmation-copy { margin:0 auto 20px; max-width:36ch; color:#fff; line-height:1.55 }
+.confirmation-order { display:grid; gap:7px; margin:0 0 18px; padding:16px; border:1px solid #ffffff40; border-radius:16px; background:#006fc533; font-size:.96rem; text-align:left }
+.confirmation-order strong { font-size:1.28rem }
+.confirmation-contact { margin:0 0 18px; color:#fff; font-size:.94rem; line-height:1.55 }
+.confirmation-contact a,.confirmation-back { font-weight:750; text-underline-offset:3px }
+.confirmation-contact a { white-space:nowrap }
+.confirmation-back { display:inline-flex; min-height:46px; align-items:center; justify-content:center; gap:8px; padding:10px 20px; border-radius:999px; background:#fff; color:#0673cb; text-decoration:none }
+.confirmation-back:hover { background:#edf7ff }
+.confirmation-demo { border-color:#c89110; background:#078df1 }
 </style>
 <noscript><style>img[data-later],.thumbs,.navpics,#expand,#count,.choice svg {display:none!important}main noscript{display:contents}.choice p[hidden]{display:block!important}</style></noscript>
 </head>
@@ -295,6 +308,7 @@ h1{margin:0 0 9px;font-size:clamp(32px,8.6vw,44px)}
 <small>Тестова форма. Дані не надсилаються продавцю.</small>
 <noscript>Увімкніть JavaScript для перевірки заявки.</noscript>
 <p id="status" role="status"></p>
+<section class="confirmation" id="confirmation" aria-live="polite" tabindex="-1" hidden></section>
 </form>
 </section>
 </main>
@@ -459,6 +473,7 @@ h1{margin:0 0 9px;font-size:clamp(32px,8.6vw,44px)}
     const total = document.getElementById("total");
     const saving = document.getElementById("saving");
     const status = document.getElementById("status");
+    const confirmation = document.getElementById("confirmation");
     const submit = form.querySelector('button[type="submit"], button:not([type])');
     const { orderEndpoint = "", metaPixelId = "" } = form.dataset;
     const live = location.protocol === "https:"
@@ -523,6 +538,59 @@ h1{margin:0 0 9px;font-size:clamp(32px,8.6vw,44px)}
       document.getElementById(input.name + "-error").textContent = message;
     }
 
+    function showConfirmation({ demo = false, orderId = "", count, amount }) {
+      const element = (tag, className, text) => {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text) node.textContent = text;
+        return node;
+      };
+      confirmation.replaceChildren();
+      if (demo) confirmation.classList.add("confirmation-demo");
+      else confirmation.classList.remove("confirmation-demo");
+      confirmation.append(
+        element("span", "confirmation-mark", demo ? "✓" : "✓"),
+        element("h3", "", demo ? "Демо-перегляд заявки" : "Дякуємо за заявку!"),
+        element("p", "confirmation-copy", demo
+          ? "Це демонстрація. Замовлення нікуди не надіслано."
+          : "Менеджер зателефонує найближчим часом, щоб уточнити деталі замовлення."),
+      );
+      const summary = element("div", "confirmation-order");
+      summary.append(
+        element("span", "", document.querySelector("h1").innerText.replace(/\s+/g, " ").trim()),
+        element("span", "", "Кількість — " + count + " шт."),
+        element("strong", "", "Сума — " + (amount || total?.textContent || "уточнюється")),
+      );
+      if (orderId) summary.append(element("span", "", "Номер заявки · " + orderId));
+      confirmation.append(summary);
+      const details = element("p", "confirmation-contact");
+      const nameLine = document.createElement("span");
+      const nameLabel = element("strong", "", "Ім’я: ");
+      nameLine.append(nameLabel, document.createTextNode(customer.value.trim()));
+      const phoneLine = document.createElement("span");
+      const phoneLabel = element("strong", "", "Телефон: ");
+      phoneLine.append(phoneLabel, document.createTextNode(phone.value));
+      details.append(nameLine, document.createElement("br"), phoneLine);
+      confirmation.append(details);
+      if (!demo) {
+        const contact = element("p", "confirmation-contact",
+          "Доставка Новою поштою · оплата при отриманні.");
+        const phoneLink = document.createElement("a");
+        phoneLink.href = "tel:+380961576005";
+        phoneLink.textContent = "+380 96 157 60 05";
+        contact.append(document.createElement("br"), phoneLink);
+        confirmation.append(contact);
+      }
+      const back = document.createElement("a");
+      back.className = "confirmation-back";
+      back.href = "#hero";
+      back.textContent = "← До товару";
+      confirmation.append(back);
+      form.replaceChildren(confirmation);
+      confirmation.hidden = false;
+      confirmation.focus({ preventScroll: true });
+    }
+
     const validatePhone = bindPhoneInput(phone, message => showError(phone, message));
     for (const button of steps) {
       button.addEventListener("click", () => {
@@ -570,8 +638,7 @@ h1{margin:0 0 9px;font-size:clamp(32px,8.6vw,44px)}
         form.inert = false;
       }
       previousOrder = undefined;
-      form.replaceChildren(status);
-      status.textContent = "Дякуємо! Продавець отримав вашу заявку.";
+      showConfirmation({ count: quantity.valueAsNumber, amount: total.textContent, orderId: requestId.slice(0, 8) });
       if (allowPixel) trackLead(metaPixelId, requestId);
     }
 
@@ -602,9 +669,9 @@ h1{margin:0 0 9px;font-size:clamp(32px,8.6vw,44px)}
       const summary = [variant?.value, quantity.valueAsNumber + " шт."];
       if (extra?.checked) summary.push("Додати " + extra.value);
       if (price) summary.push("Разом " + total.textContent);
-      status.textContent = "Розкладачка Primaveo · " + summary.filter(Boolean).join(" · ")
-        + ". Тестову заявку не надіслано.";
-      status.scrollIntoView({ block: "nearest" });
+      status.textContent = "Попередній перегляд. " + summary.filter(Boolean).join(" · ") + ".";
+      showConfirmation({ demo: true, count: quantity.valueAsNumber, amount: total.textContent });
+      confirmation.scrollIntoView({ block: "center", behavior: "smooth" });
     });
     updateVariant();
     updateTotal();
