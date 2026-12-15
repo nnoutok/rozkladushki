@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { orderHandler, settings } from "./orders.mjs";
 
 const PAGE_PATH = fileURLToPath(new URL("./index.html", import.meta.url));
-const POLICY_FILES = new Set(["politika.html", "ugoda.html", "garantiya.html"]);
+const POLICY_FILES = new Set(["politika.html", "ugoda.html"]);
 const ICON_FILES = new Set(["favicon.svg", "favicon.ico"]);
 const BODY_LIMIT = 4096;
 const BODY_TIMEOUT_MS = 10000;

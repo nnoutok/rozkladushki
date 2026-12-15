@@ -4,3 +4,6 @@
 node_modules/
 *.log
 .DS_Store
+
+# Original review photos may contain private metadata
+review-photos/
