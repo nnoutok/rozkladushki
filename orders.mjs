@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { forwardLead } from "./crm-forward.mjs";
 
 const money = amount => amount.toLocaleString("uk-UA") + " грн";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -68,7 +69,16 @@ async function deliver(config, text, send) {
   }
 }
 
-export function orderHandler(item, config, send) {
+function crmOrder(item, data, key) {
+  const quantity=data.quantity;
+  const rate=quantity>=3 && item.percent3 ? item.percent3 : quantity>=2 ? item.percent2 : 0;
+  const gross=quantity*(item.price||0);
+  const subtotal=item.pair_off ? gross-Math.floor(quantity/2)*item.pair_off : Math.round(gross*(100-rate)/100);
+  return {request_id:key,source:"rozkladachka",landing:"Розкладачка",product:item.name,
+    name:data.name.trim(),phone:data.phone,quantity,total:item.price==null?null:subtotal+(data.extra?item.extra[1]:0),
+    details:[data.variant,data.extra].filter(Boolean).join(" · "),utm:{}};
+}
+export function orderHandler(item, config, send, env=process.env) {
   // Pending and confirmed requests share a promise. Keep only hashes and statuses in memory.
   const recent = new Map();
   return async (key, data) => {
@@ -84,7 +94,11 @@ export function orderHandler(item, config, send) {
     if (recent.size >= 5000) return 429;
     lines.push("", new Date(now).toLocaleString("uk-UA", { timeZone: "Europe/Kyiv" }) + " · Київ",
       "Заявка № " + key.slice(0, 8));
-    const result = deliver(config, lines.join("\n"), send).then(sent => {
+    const result = (async () => {
+      const crm = await forwardLead(env, crmOrder(item,data,key), send);
+      if (crm?.warning) lines.push("⚠ Зв’язок із CRM не підтверджено. Звірте заявку вручну.");
+      return deliver(config, lines.join("\n"), send);
+    })().catch(() => false).then(sent => {
       if (!sent) recent.delete(key);
       return sent ? 200 : 502;
     });

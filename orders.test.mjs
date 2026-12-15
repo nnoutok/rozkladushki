@@ -115,3 +115,56 @@ test('Після збою можна повторити запит, одноча
   assert.equal((await post({ quantity: 3 }, key)).status, 409);
   assert.equal(messages.length, 2);
 });
+
+test('Дім плюс+ на Render підключається з CRM без ручних змінних і не розкриває токен', async t => {
+  const origin = 'https://test-shop.onrender.com';
+  const settings = { ...env, PUBLIC_BASE_URL:origin, RENDER_EXTERNAL_URL:origin };
+  let state = 'unlinked', sent = 0, accepted = 0, key, credentials;
+  const send = async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    if (url.startsWith('https://api.telegram.org/')) {
+      sent++;
+      return Response.json({ok:true,result:{message_id:sent}});
+    }
+    assert.ok(!JSON.stringify(options).includes(settings.TELEGRAM_BOT_TOKEN));
+    assert.match(options.headers.Authorization, /^Bearer site1_[\w-]{43}$/);
+    if (url === 'https://drop-crm.onrender.com/api/site-status') {
+      assert.equal(options.body,undefined);
+      credentials = options.headers.Authorization;
+      return Response.json({state});
+    }
+    assert.equal(url,'https://drop-crm.onrender.com/api/intake');
+    assert.equal(options.headers.Authorization,credentials);
+    const lead=JSON.parse(options.body);
+    assert.equal(lead.request_id,key);
+    assert.equal(lead.total,2499);
+    accepted++;
+    return Response.json({ok:true});
+  };
+  const server=createAppServer({env:settings,product:base,send});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const local='http://127.0.0.1:'+server.address().port;
+  const info=await (await fetch(local+'/api/crm-link')).json();
+  assert.equal(info.origin,origin);
+  assert.match(info.fingerprint,/^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(info).includes('site1_'));
+  assert.ok(!JSON.stringify(info).includes(settings.TELEGRAM_BOT_TOKEN));
+  const order=async()=>{
+    key=randomUUID();
+    const r=await fetch(local+'/api/orders',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','Idempotency-Key':key},
+      body:JSON.stringify({name:'Тест',phone:'+380670000000',quantity:1})});
+    assert.equal(r.status,200);
+  };
+  await order();
+  assert.equal(accepted,0);
+  state='active';
+  assert.equal((await (await fetch(local+'/api/crm-link?check=1')).json()).state,'active');
+  assert.equal(sent,1);
+  await order();
+  assert.equal(accepted,1);
+  state='paused';
+  await order();
+  assert.equal(accepted,1);
+  assert.equal(sent,3);
+});

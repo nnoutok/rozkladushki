@@ -1,3 +1,4 @@
+import { createSiteLink, describeSite, warmSite } from "./crm-forward.mjs";
 import http from "node:http";
 import { readFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -152,17 +153,24 @@ export function createAppServer({ env = process.env, send = fetch,
     product = JSON.parse(readFileSync(new URL("./product.json", import.meta.url), "utf8")) } = {}) {
   const config = settings(env);
   const serveStatic = createStaticResponder(env, Boolean(config));
-  const accept = orderHandler(product, config, send);
+  const siteLink = createSiteLink(env, config, product);
+  const accept = orderHandler(product, config, send, { ...env, siteLink });
   let requestWindow = { started: 0, count: 0 };
   const server = http.createServer({ maxHeaderSize: 16384 }, async (request, response) => {
     const route = (request.url || "").split("?")[0];
     const method = request.method;
     const fail = status => sendJson(response, status, { ok: false }, { close: true });
     try {
+      if (route === "/api/crm-link") {
+        if (method !== "GET") return fail(405);
+        const verify = new URL(request.url, "http://local").searchParams.get("check") === "1";
+        return sendJson(response, 200, await describeSite(siteLink, verify, send));
+      }
       if (route === "/healthz" || route === "/api/orders/status") {
         if (method !== "GET" && method !== "HEAD") return fail(405);
         return sendJson(response, 200, route === "/healthz" ? { ok: true } : { ready: Boolean(config) });
       }
+      if (method === "GET" && (route === "/" || route === "/index.html")) warmSite(siteLink, send);
       if (await serveStatic(request, response, route, method)) return;
       if (route !== "/api/orders") return fail(404);
       if (method !== "POST") return fail(405);
