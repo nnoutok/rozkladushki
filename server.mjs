@@ -4,10 +4,12 @@ import { createHash } from "node:crypto";
 import { gzipSync, brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { orderHandler, settings } from "./orders.mjs";
 
 const PAGE_PATH = fileURLToPath(new URL("./index.html", import.meta.url));
+const POLICY_FILES = new Set(["politika.html", "ugoda.html", "garantiya.html"]);
+const ICON_FILES = new Set(["favicon.svg", "favicon.ico"]);
 const BODY_LIMIT = 4096;
 const BODY_TIMEOUT_MS = 10000;
 const RATE_WINDOW_MS = 60000;
@@ -63,7 +65,7 @@ function createStaticResponder(env, active) {
   const assetsPath = path.join(path.dirname(PAGE_PATH), "media");
   let inventory;
   const cache = new Map();
-  const types = { ".html": "text/html; charset=utf-8", ".webp": "image/webp",
+  const types = { ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webp": "image/webp",
     ".jpg": "image/jpeg", ".png": "image/png", ".avif": "image/avif",
     ".gif": "image/gif", ".mp4": "video/mp4", ".webm": "video/webm" };
   let page = readFileSync(PAGE_PATH, "utf8");
@@ -84,7 +86,7 @@ function createStaticResponder(env, active) {
   function load(file) {
     if (!cache.has(file)) cache.set(file, (file === PAGE_PATH ? Promise.resolve(Buffer.from(page)) : readFile(file)).then(bytes => {
       const representations = { identity: bytes };
-      if (file === PAGE_PATH) {
+      if (path.extname(file) === ".html") {
         representations.br = brotliCompressSync(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } });
         representations.gzip = gzipSync(bytes, { level: 6 });
       }
@@ -98,6 +100,10 @@ function createStaticResponder(env, active) {
     let file;
     const isPage = route === '/' || route === '/index.html';
     if (isPage) file = PAGE_PATH;
+    else if ((POLICY_FILES.has(route.slice(1)) || ICON_FILES.has(route.slice(1))) && route.startsWith('/')) {
+      const candidate = path.join(path.dirname(PAGE_PATH), route.slice(1));
+      if (existsSync(candidate)) file = candidate;
+    }
     else if (route.startsWith('/media/')) {
       const name = route.slice('/media/'.length);
       if ((await assetFiles()).has(name)) file = path.join(assetsPath, name);
@@ -122,7 +128,8 @@ function createStaticResponder(env, active) {
     const { body, etag } = variants[encoding];
     const headers = {
       'Content-Type': types[path.extname(file)],
-      'Cache-Control': isPage ? 'no-cache' : 'public, max-age=31536000, immutable',
+      'Cache-Control': path.extname(file) === '.html' || ICON_FILES.has(path.basename(file))
+        ? 'no-cache' : 'public, max-age=31536000, immutable',
       'Vary': 'Accept-Encoding',
       'ETag': etag,
       'X-Content-Type-Options': 'nosniff',
@@ -173,8 +180,9 @@ export function createAppServer({ env = process.env, send = fetch,
       const bytes = await bodyBuffer(request);
       let data;
       try { data = JSON.parse(bytes.toString("utf8")); } catch { return fail(400); }
-      const status = await accept(request.headers["idempotency-key"], data);
-      sendJson(response, status, { ok: status === 200 });
+      const key = request.headers["idempotency-key"];
+      const status = await accept(key, data);
+      sendJson(response, status, status === 200 ? { ok: true, id: key.slice(0, 8) } : { ok: false });
     } catch (error) {
       if (response.headersSent || response.destroyed) return response.destroy();
       fail(error instanceof HttpError ? error.status : 500);
