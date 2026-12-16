@@ -222,8 +222,6 @@ h1{margin:0 0 9px;font-size:clamp(32px,8.6vw,44px)}
 .stats{margin-top:4px}.included{font-size:13px}.topbar{height:54px}
 }
 
-.meta-consent { display:flex; align-items:flex-start; gap:10px; font-size:.88rem; line-height:1.4; font-weight:400; cursor:pointer }
-.meta-consent input { flex:none; width:20px; height:20px; min-height:0; margin:0; padding:0 }
 
 .confirmation { padding:clamp(22px,5vw,38px); border:1px solid #087dd4; border-radius:20px; background:#078df1; color:white; box-shadow:0 16px 38px #0569b526; text-align:center }
 .confirmation-mark { display:grid; place-items:center; width:58px; height:58px; margin:0 auto 18px; border:2px solid #ffffffb3; border-radius:50%; background:#ffffff1c; color:white; font-size:30px; font-weight:800 }
@@ -499,21 +497,9 @@ nav.legal-links{display:grid;justify-items:center;gap:6px;padding:22px 16px;back
     const live = location.protocol === "https:"
       && !/(^|\.)localhost$|^127\.|^\[::1\]$/.test(location.hostname)
       && /^\/[\w-]+(?:\/[\w-]+)*(?:\.[a-zA-Z0-9]+)?\/?$/.test(orderEndpoint);
-    let consent;
     if (live) {
       submit.firstChild.textContent = "Надіслати заявку";
-      form.querySelector("small").textContent = form.dataset.channel === "telegram"
-        ? "Заявку отримає продавець у Telegram. Якщо підключено CRM, дані також збережуться в ній."
-        : "Контактні дані отримає продавець для оформлення замовлення.";
-      if (/^[1-9]\d*$/.test(metaPixelId)) {
-        const label = document.createElement("label");
-        label.className = "meta-consent";
-        consent = document.createElement("input");
-        consent.type = "checkbox";
-        consent.autocomplete = "off";
-        label.append(consent, "Дозволяю Meta Pixel використовувати файли cookie та факт подання заявки для оцінки реклами. Це необов’язково.");
-        submit.before(label);
-      }
+      form.querySelector("small").remove();
     }
     const { price, pair = "0", percent = "0", percent3 = "0" } = form.dataset;
     const money = amount => amount.toLocaleString("uk-UA") + "\u00a0₴";
@@ -637,7 +623,6 @@ nav.legal-links{display:grid;justify-items:center;gap:6px;padding:22px 16px;back
         name: customer.value.trim(), phone: phone.value, quantity: quantity.valueAsNumber,
         variant: variant?.value, extra: extra?.checked ? extra.value : undefined
       });
-      const allowPixel = consent?.checked;
       submit.disabled = true;
       form.inert = true;
       status.textContent = "Надсилаємо заявку…";
@@ -664,7 +649,7 @@ nav.legal-links{display:grid;justify-items:center;gap:6px;padding:22px 16px;back
       }
       previousOrder = undefined;
       showConfirmation({ count: quantity.valueAsNumber, amount: total.textContent, orderId: requestId.slice(0, 8) });
-      if (allowPixel) trackLead(metaPixelId, requestId);
+      if (/^[1-9]\d*$/.test(metaPixelId)) trackLead(metaPixelId, requestId);
     }
 
     form.addEventListener("submit", async event => {
